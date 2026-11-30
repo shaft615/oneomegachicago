@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NAV_LINKS } from "@/lib/nav";
 import { DONATE_URL } from "@/lib/donate";
+import { CIRCLE_URL } from "@/lib/circle";
 
 export default function NavBar() {
   const pathname = usePathname();
@@ -87,6 +88,16 @@ export default function NavBar() {
         </nav>
 
         <div className="hidden lg:flex items-center gap-3">
+          <a
+            href={CIRCLE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-omega-purple px-4 py-2 font-sans text-sm font-semibold text-omega-purple-dark transition-colors hover:bg-omega-purple hover:text-white"
+            aria-label="The 1911 Circle: give $19.11 a month (opens in a new tab)"
+          >
+            <span className="font-display text-base leading-none">1911</span>
+            Circle
+          </a>
           <a
             href={DONATE_URL}
             target="_blank"
@@ -172,6 +183,14 @@ export default function NavBar() {
                 </Link>
               )
             )}
+            <a
+              href={CIRCLE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-omega-purple px-4 py-3 font-sans text-base font-semibold text-omega-purple-dark hover:bg-omega-purple/10"
+            >
+              Join the 1911 Circle · $19.11/month
+            </a>
             <a
               href={DONATE_URL}
               target="_blank"
