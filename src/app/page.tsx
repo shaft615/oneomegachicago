@@ -3,6 +3,7 @@ import MissionBlock from "@/components/home/MissionBlock";
 import ChapterGrid from "@/components/home/ChapterGrid";
 import ConclaveCountdown from "@/components/home/ConclaveCountdown";
 import IdeaBankCTA from "@/components/home/IdeaBankCTA";
+import CircleCTA from "@/components/home/CircleCTA";
 import FeaturedEvent from "@/components/home/FeaturedEvent";
 import NewsCards from "@/components/home/NewsCards";
 
@@ -15,6 +16,7 @@ export default function HomePage() {
   return (
     <>
       <HeroSection />
+      <CircleCTA />
       <IdeaBankCTA />
       <MissionBlock />
       <ChapterGrid />
