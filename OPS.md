@@ -100,13 +100,27 @@ Daily workflow at [`.github/workflows/event-auto-draft.yml`](.github/workflows/e
 1. **Pre-check** — `scripts/intake-check.mjs` (Node built-ins only, no `npm ci`)
    fetches submissions from form `mnjwnozy`, diffs against `events.ts` titles +
    `intake-ignore.json`, writes `new-submissions.json` (gitignored), sets
-   `has_new` output. Free runs cost ~zero on quiet days.
+   `has_new` output. Free runs cost ~zero on quiet days. It also diffs against
+   the `events.ts` of every **open `intake/auto-draft-*` PR**, so a submission
+   already drafted and awaiting review is not drafted again (the log lists
+   these with their PR number).
 2. **If `has_new`** → `npm ci` → `claude-code-action@v1` reads the `add-event`
    skill, drafts entries (downloading flyers from the Formspree URLs),
    `npm run build` to verify, creates branch `intake/auto-draft-YYYYMMDD`,
    commits, runs `gh pr create --reviewer shaft615` → opens PR. **Does not merge.**
 3. PR notifies @shaft615 by email (reviewer request + body @mention).
 4. Human reviews + merges → Vercel deploys.
+
+**Don't leave auto-draft PRs open indefinitely.** Merge it, or — if the event
+shouldn't be published — close it **and** add the submission to
+`.github/intake-ignore.json`. A PR closed without either makes its submissions
+"new" again, and they are re-drafted the next morning.
+
+**When the run fails at the Claude step**, the "Show why the Claude step
+failed" step prints the reason (the action itself hides Claude's output). A
+step that dies in under a second at $0 is the API rejecting the request: check
+the credit balance / key for `ANTHROPIC_API_KEY` in the Anthropic Console, then
+`gh secret set ANTHROPIC_API_KEY` if the key changed.
 
 CI uses `--dangerously-skip-permissions` (safe: ephemeral runner, PR review gate).
 Repo setting **"Allow GitHub Actions to create and approve pull requests" must
