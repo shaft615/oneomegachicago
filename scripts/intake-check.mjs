@@ -32,7 +32,20 @@
  *        shared content word keeps it from suppressing a genuinely different
  *        event that merely happens to fall on the same day.
  *
+ * PENDING DRAFTS — submissions already sitting in an open auto-draft PR:
+ *   Dedup against `main` alone is not enough. A drafted event only reaches
+ *   src/data/events.ts on main when its PR is merged, so while a PR waits for
+ *   review the same submission looks "new" every morning and gets drafted (and
+ *   paid for) again — one duplicate PR per day. So the same match is also run
+ *   against the events.ts of every OPEN PR whose branch is
+ *   `intake/auto-draft-*`; a submission found there is reported as "awaiting
+ *   review" and left out of new-submissions.json. Closing such a PR without
+ *   merging makes its submissions "new" again — add them to
+ *   .github/intake-ignore.json if they should never be drafted.
+ *
  * Env: FORMSPREE_API_KEY (read-only key, repo secret).
+ *      GITHUB_REPOSITORY + GITHUB_TOKEN (set by Actions) for the open-PR
+ *      lookup. Without GITHUB_REPOSITORY (a local run) that lookup is skipped.
  */
 
 import fs from "node:fs";
@@ -116,7 +129,13 @@ function chapterDesignation(s) {
  * event's title/start/hostChapter associated even though hostChapter is optional.
  */
 function existingEvents() {
-  const src = fs.readFileSync(path.join(repoRoot, "src", "data", "events.ts"), "utf8");
+  return parseEvents(
+    fs.readFileSync(path.join(repoRoot, "src", "data", "events.ts"), "utf8")
+  );
+}
+
+/** The parse itself, on events.ts source text (main's, or an open PR's). */
+function parseEvents(src) {
   const decl = src.indexOf("export const events");
   const eq = decl === -1 ? -1 : src.indexOf("=", decl);
   const arrStart = eq === -1 ? -1 : src.indexOf("[", eq);
@@ -184,6 +203,69 @@ function isIgnored(sub, ignore) {
   return false;
 }
 
+const DRAFT_BRANCH_PREFIX = "intake/auto-draft-";
+
+async function githubGet(url, token, accept) {
+  const headers = { Accept: accept, "X-GitHub-Api-Version": "2022-11-28" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`GitHub API ${res.status} ${res.statusText} for ${url} ${body.slice(0, 200)}`);
+  }
+  return res;
+}
+
+/**
+ * Events already drafted in open auto-draft PRs: one { number, events } per
+ * open PR whose head branch is `intake/auto-draft-*` in this repo (a fork
+ * can't suppress drafting by reusing the branch name). Throws if GitHub can't
+ * be read — the caller fails the run rather than guess, because guessing
+ * "nothing pending" is exactly what re-drafts the same event every day.
+ */
+async function pendingDrafts(repo, token) {
+  const api = `https://api.github.com/repos/${repo}`;
+  const res = await githubGet(
+    `${api}/pulls?state=open&per_page=100`,
+    token,
+    "application/vnd.github+json"
+  );
+  const prs = (await res.json()).filter(
+    (pr) =>
+      pr.head &&
+      String(pr.head.ref || "").startsWith(DRAFT_BRANCH_PREFIX) &&
+      pr.head.repo &&
+      pr.head.repo.full_name === repo
+  );
+
+  const drafts = [];
+  for (const pr of prs) {
+    const file = await githubGet(
+      `${api}/contents/src/data/events.ts?ref=${pr.head.sha}`,
+      token,
+      "application/vnd.github.raw+json"
+    );
+    drafts.push({ number: pr.number, events: parseEvents(await file.text()) });
+  }
+  return drafts;
+}
+
+/**
+ * Split submissions into the ones to draft now (`news`) and the ones an open
+ * auto-draft PR already covers (`awaiting`, each tagged with that PR's number).
+ */
+function classify(subs, events, drafts, ignore) {
+  const news = [];
+  const awaiting = [];
+  for (const sub of subs) {
+    if (!isNew(sub, events) || isIgnored(sub, ignore)) continue;
+    const covering = drafts.find((d) => !isNew(sub, d.events));
+    if (covering) awaiting.push({ sub, pr: covering.number });
+    else news.push(sub);
+  }
+  return { news, awaiting };
+}
+
 async function main() {
   const key = process.env.FORMSPREE_API_KEY;
   if (!key) {
@@ -193,13 +275,30 @@ async function main() {
   const subs = await fetchSubmissions(key.trim());
   const events = existingEvents();
   const ignore = loadIgnore();
-  const news = subs.filter((s) => isNew(s, events) && !isIgnored(s, ignore));
+
+  const repo = process.env.GITHUB_REPOSITORY;
+  let drafts = [];
+  if (repo) {
+    drafts = await pendingDrafts(repo, process.env.GITHUB_TOKEN || process.env.GH_TOKEN);
+  } else {
+    console.log("GITHUB_REPOSITORY not set — not checking open auto-draft PRs.");
+  }
+
+  const { news, awaiting } = classify(subs, events, drafts, ignore);
 
   fs.writeFileSync(
     path.join(repoRoot, "new-submissions.json"),
     JSON.stringify(news, null, 2)
   );
   console.log(`${news.length} new public submission(s).`);
+  if (awaiting.length) {
+    console.log(
+      `${awaiting.length} more already drafted in an open PR and awaiting review (not re-drafted):`
+    );
+    for (const { sub, pr } of awaiting) {
+      console.log(`  - "${String(sub.title || "").trim()}" — PR #${pr}`);
+    }
+  }
 
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
@@ -221,4 +320,13 @@ if (invokedDirectly) {
   });
 }
 
-export { normalizeTitle, significantTokens, chapterDesignation, existingEvents, isNew };
+export {
+  normalizeTitle,
+  significantTokens,
+  chapterDesignation,
+  existingEvents,
+  parseEvents,
+  pendingDrafts,
+  classify,
+  isNew,
+};
